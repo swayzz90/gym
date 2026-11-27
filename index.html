@@ -498,7 +498,15 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,*::-webkit-scrollbar{display:non
 
 /* V5.17: Fotos */
 .photo-full,.gal-item img,.photo-thumb img,.thumb img{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-user-drag:none}
-
+/* V5.19 Export */
+.sheet .switch-row:first-of-type{margin-top:4px}
+.sheet .seg{margin-top:2px}
+/* V5.19 Import */
+.imp-field{min-height:150px}
+.imp-err{color:var(--danger)}
+.imp-warn{margin-top:6px}
+.imp-row{min-height:0;padding:12px 0}
+.imp-row .row-sub{white-space:normal;display:block;line-height:1.35}
 </style>
 </head>
 <body>
@@ -514,9 +522,14 @@ window.BODY_IMG="data:image/webp;base64,UklGRgiwAABXRUJQVlA4WAoAAAAQAAAAZwEA9wMA
 /* ---------- Grundlagen ---------- */
 const $app = document.getElementById('app');
 const SCHEMA = 13;
-const APP_VERSION = '5.17';
+const APP_VERSION = '5.19';
 // Was ist neu: kurze Zeilen pro Version, neueste zuerst. Wird nach einem Update einmal angezeigt.
 const CHANGELOG = [
+  { v: '5.19', items: [
+    'Neu: Plan exportieren. Eine Textdatei mit Plan, Verlauf Satz für Satz, Rekorden und Auswertung für eine KI. Zu finden im Plan unter „Bearbeiten“ und unter „Backup und Daten“.',
+    'Neu: Plan importieren. Den Plan, den die KI im Import-Format ausgibt, fügst du ein oder wählst ihn als Datei. Nach einer Vorschau entsteht ein neuer Plan.',
+    'Bestehende Pläne, Einheiten und Rekorde bleiben dabei unberührt.'
+  ] },
   { v: '5.17', items: [
     'Fotos sind in Listen jetzt kleine Vorschaubilder. Das macht „Letzte Einheiten“ und das Zurückwischen flüssiger.',
     'Die Galerie in einer Einheit lädt nur das Foto, das du siehst, und die Nachbarn.',
@@ -1414,8 +1427,390 @@ function bodyInsights() {
   return { h, items, focus, missing: [...new Set(missing)] };
 }
 
+/* ---------- Export für KI ----------
+   Baut aus Plänen, Einheiten und Auswertung einen Markdown-Text für eine KI. Rechnet mit den vorhandenen Funktionen,
+   damit die Zahlen denen in der App entsprechen, und schreibt nichts in den Zustand. Ohne Bilder.
+   Verlauf je Übung und Tag, Rekorde und Stagnation rechnen über alle Einheiten, die Tabellen zeigen den gewählten Zeitraum. */
+const XR = { last8: 'letzte 8 Einheiten je Übung und Tag', months3: 'letzte 3 Monate', all: 'alle Einheiten' };
+const XHELP = [
+  'Datum steht als TT.MM.JJJJ. Tabellen sind nach Datum absteigend sortiert, die neueste Einheit steht oben.',
+  'Satz = Gewicht in kg × Wiederholungen, zum Beispiel 80×8. BW = reines Körpergewicht, BW+10 = 10 kg Zusatzgewicht. Halteübungen zählen Sekunden (45 s).',
+  'AW = Aufwärmsatz. Er zählt nicht bei Volumen, Rekorden und Auswertung. Drop = Satz mit weniger Gewicht direkt nach dem Hauptsatz, er zählt beim Volumen mit, nicht bei Rekorden.',
+  'Volumen = Summe aus Gewicht × Wdh aller Arbeitssätze in kg, bei Körpergewichtsübungen mit dem Körpergewicht zum Datum.',
+  'Kraftwert = geschätztes Maximum nach Epley (e1RM, nur aus Sätzen bis 12 Wdh). Bei Klimmzügen und Dips steht stattdessen ein Wdh-Äquivalent mit reinem Körpergewicht.',
+  'Wdh-Rekorde = schwerstes Gewicht, mit dem mindestens so viele Wiederholungen gelangen. Ein Rekord-Datum steht in Klammern.',
+  'Plan = geplante Sätze × Wdh-Bereich. Ziel = Zielwert, den die App verfolgt, Schritt = nächste Steigerung.',
+  'Verlauf, Ziele, Rekorde und Notizen gelten je Übung und Tag. Dieselbe Übung an zwei Tagen hat zwei getrennte Verläufe.',
+  'Stagnation = in den letzten 3 Einheiten kein neuer Bestwert beim Kraftwert. Rekorde und Stagnation rechnen über alle Einheiten, die Tabellen zeigen nur den gewählten Zeitraum.',
+  'Die Richtwerte für Sätze pro Woche sind Erfahrungswerte für Fortgeschrittene und nicht von einem Trainer geprüft.'
+];
+const XEXAMPLE = `{ "format": "gym-plan-import", "version": 1,
+  "plan": { "name": "Upper Lower 4x", "focus": "hyp",
+    "days": [
+      { "name": "Upper A", "note": "Pause 2 Minuten bei den schweren Sätzen",
+        "exercises": [
+          { "name": "Bankdrücken", "sets": 4, "rmin": 6, "rmax": 8, "goal": { "sets": 4, "reps": 8, "weight": 80, "step": 2.5 }, "note": "Schulterblätter zurück" },
+          { "name": "Klimmzüge", "sets": 3, "rmin": 6, "rmax": 10 } ] } ] } }`;
+const xDate = key => key ? key.split('-').reverse().join('.') : '';
+const xCell = s => String(s ?? '').replace(/\|/g, '/').replace(/\s*\n\s*/g, ' ').trim();
+const xLine = s => String(s ?? '').replace(/\s*\n\s*/g, ' / ').trim();
+const xThou = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+const xHalf = n => fmt(Math.round(n * 2) / 2);
+const xSlug = s => norm(s).replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+const xTr = cells => '| ' + cells.map(xCell).join(' | ') + ' |';
+function xSet(s, ex) {
+  if (isHold(ex)) return (s.w ? (ex.type === 'bw' ? `+${fmt(s.w)} kg ` : `${fmt(s.w)} kg `) : '') + `${s.r ?? '–'} s`;
+  return `${wLabel(s.w, ex.type)}×${s.r ?? '–'}`;
+}
+const xRow = (s, ex) => (s.warm ? 'AW ' : '') + xSet(s, ex) + ((s.drops || []).length ? ` (Drop ${s.drops.map(d => xSet(d, ex)).join(', ')})` : '');
+const xSessions = (ex, dayId) => S.sessions.filter(x => x.end != null && x.dayId === dayId && doneSets(x.entries[ex.id]).length).sort(byStartDesc);
+function xLimit(list, range) {
+  if (range === 'all') return list;
+  if (range === 'months3') { const from = addDays(today(), -92); return list.filter(x => x.date >= from); }
+  return list.slice(0, 8);
+}
+function xPower(ex, x) {
+  if (isHold(ex)) return null;
+  const sets = doneSets(x.entries[ex.id]);
+  return ex.type === 'bw' && REPS_LIBS.has(ex.lib) ? equivReps(ex, sets, x.date) : sessionE1rm(ex, sets, x.date);
+}
+function xRecords(ex, dayId, all) {
+  const R = recordsOf(ex, all), at = r => ` (${xDate(r.date)})`, parts = [];
+  if (isHold(ex)) { if (R.hold) parts.push(`längste Haltezeit ${R.hold.r} s${at(R.hold)}`); return parts; }
+  if (R.heavy) parts.push(`${ex.type === 'bw' ? 'schwerstes Zusatzgewicht' : 'schwerster Satz'} ${xSet(R.heavy, ex)}${at(R.heavy)}`);
+  if (R.e1) parts.push(`e1RM ${xHalf(R.e1.v)} kg${at(R.e1)}`);
+  if (R.bwr) parts.push(`meiste Wdh mit reinem Körpergewicht ${R.bwr.r}${at(R.bwr)}`);
+  const rm = REP_STEPS.filter(k => R.rm[k]).map(k => `${k} Wdh ${wUnit(R.rm[k].w || 0, ex.type)}`);
+  if (rm.length) parts.push('Wdh-Rekorde: ' + rm.join(', '));
+  if (strengthSeries(ex, dayId).length >= 4) parts.push(stagnation(ex, dayId) ? 'Stagnation: ja, in den letzten 3 Einheiten kein neuer Bestwert' : 'Stagnation: nein');
+  return parts;
+}
+// Satz- und Wdh-Text aus einer Angabe, auch ohne gespeicherte Übung (Export und Import-Vorschau)
+function xPlanFrom(p, hold) {
+  if (!p || !(p.sets || p.rmin)) return '–';
+  const r = repText(p) ? repText(p) + (hold ? ' s' : '') : '';
+  if (p.sets && r) return `${p.sets} × ${r}`;
+  return p.sets ? `${p.sets} ${p.sets === 1 ? 'Satz' : 'Sätze'}` : `${r}${hold ? '' : ' Wdh'}`;
+}
+function xGoalFrom(g, type, hold) {
+  if (!g) return '–';
+  const w = g.weight != null ? (type === 'bw' ? (g.weight ? 'BW+' + fmt(g.weight) : 'BW') : fmt(g.weight) + ' kg') : '';
+  const reps = g.reps != null ? (hold ? g.reps + ' s' : g.reps + ' Wdh') : '';
+  const head = [g.sets ? g.sets + ' ×' : '', reps].filter(Boolean).join(' ');
+  return [head, w ? (head ? 'bei ' + w : w) : ''].filter(Boolean).join(' ') + (g.step ? `, Schritt ${fmt(g.step)} kg` : '');
+}
+const xPlanText = (ex, dayId) => xPlanFrom(effPlan(ex, dayId), isHold(ex));
+const xGoal = (ex, dayId) => xGoalFrom(goalOf(ex, dayId), ex.type, isHold(ex));
+function xExercise(ex, dayId, o) {
+  const d = S.days[dayId], all = xSessions(ex, dayId), note = noteOf(ex, dayId).trim();
+  if (!all.length && !note) return [];
+  const out = [`#### ${ex.name} (${d.name})`];
+  if (note) out.push(`Notiz: ${xLine(note)}`);
+  if (!all.length) return out.concat(['Noch keine Einheit.', '']);
+  out.push(`Einheiten: ${all.length} (erste ${xDate(all[all.length - 1].date)}, letzte ${xDate(all[0].date)})`);
+  const rec = xRecords(ex, dayId, all);
+  if (rec.length) out.push(`Rekorde und Stand (aus allen Einheiten): ${rec.join(' · ')}`);
+  const hold = isHold(ex), rows = xLimit(all, o.range);
+  if (!rows.length) return out.concat(['Keine Einheit im gewählten Zeitraum.', '']);
+  out.push('', hold ? '| Datum | Sätze | Beste Zeit |' : '| Datum | Sätze | Bester Satz | Volumen kg | Kraftwert |', hold ? '| --- | --- | --- |' : '| --- | --- | --- | --- | --- |');
+  for (const x of rows) {
+    const sets = doneAll(x.entries[ex.id]), work = doneSets(x.entries[ex.id]);
+    const cells = [xDate(x.date), sets.map(s => xRow(s, ex)).join(', ')];
+    if (hold) cells.push(`${Math.max(...work.map(s => s.r || 0))} s`);
+    else {
+      const pw = xPower(ex, x), noBw = ex.type === 'bw' && !bwAt(x.date);
+      cells.push(xSet(bestSet(work), ex), noBw ? '–' : xThou(exVolume(ex, x)), pw == null ? '–' : `${xHalf(pw)} ${metricUnit(ex)}`);
+    }
+    out.push(xTr(cells));
+  }
+  out.push('');
+  return out;
+}
+function xDay(dId, o) {
+  const d = S.days[dId]; if (!d) return [];
+  const fin = finishedFor(dId).filter(x => sessionSets(x) > 0);
+  const out = [`### Tag: ${d.name}`, '', `Einheiten an diesem Tag: ${fin.length}${fin.length ? `, letzte am ${xDate(fin[0].date)}` : ''}`];
+  if ((d.note || '').trim()) out.push(`Tagesnotiz: ${xLine(d.note)}`);
+  const exs = d.exercises.map(id => S.exercises[id]).filter(Boolean);
+  if (!exs.length) return out.concat(['Noch keine Übungen.', '']);
+  out.push('', '| # | Übung | Typ | Plan | Ziel | Haupt | Neben |', '| --- | --- | --- | --- | --- | --- | --- |');
+  exs.forEach((ex, i) => out.push(xTr([i + 1, ex.name, isHold(ex) ? 'Halten' : ex.type === 'bw' ? 'Körpergewicht' : 'Gewicht', xPlanText(ex, dId), xGoal(ex, dId), ex.prim.join(', ') || '–', ex.sec.join(', ') || '–'])));
+  out.push('');
+  exs.forEach(ex => out.push(...xExercise(ex, dId, o)));
+  return out;
+}
+function xAnalysis(p) {
+  const an = planAnalysis(p), act = actualWeekly(p), D = an.dist;
+  const out = ['### Auswertung des Plans', '', `Sätze pro Woche je Muskelgruppe. Geplant = direkte Sätze laut Plan-Angaben, indirekt = mitarbeitende Muskeln, halb gezählt. Ist = Schnitt der letzten ${act ? act.weeks : 0} vollen Wochen${act ? '' : ' (noch keine volle Woche)'}. Richtwerte für Fortgeschrittene.`,
+    '', '| Muskelgruppe | Geplant direkt | Geplant indirekt | Ist im Schnitt | Richtwert | Einordnung |', '| --- | --- | --- | --- | --- | --- |'];
+  an.groups.forEach(g => out.push(xTr([g.g, fmt(g.direct), fmt(g.indirect), act ? fmt(act.direct[g.g] || 0) : '–', g.lo ? `${g.lo}–${g.hi}` : `bis ${g.hi}`, rateGroup(g, g.direct).t])));
+  out.push('', `Verteilung der geplanten Sätze nach Wdh-Bereich: Kraft (bis 7 Wdh) ${fmt(D.kraft.n)} · Aufbau (8–12 Wdh) ${fmt(D.aufbau.n)} · Leicht (über 12 Wdh) ${fmt(D.leicht.n)} · ohne Angabe ${fmt(D.none.n)}`);
+  if (p.focus === 'kraft' || Object.values(an.lifts).some(v => v) || (act && Object.values(act.lifts).some(v => v)))
+    out.push('Grundübungen pro Woche: ' + Object.entries(MAIN_LIFTS).map(([k, n]) => `${n} ${fmt(an.lifts[k])} geplant${act ? `, ${fmt(act.lifts[k] || 0)} Ist` : ''}`).join(' · '));
+  const oth = Object.entries(an.other);
+  if (oth.length) out.push('Weitere Hauptmuskeln (Sätze pro Woche geplant): ' + oth.map(([m, n]) => `${m} ${fmt(n)}`).join(', '));
+  an.perDay.forEach(x => out.push(`Viel an einem Tag: ${x.m} ${fmt(x.v)} Sätze bei ${x.day} (mehr als 11)`));
+  if (an.missing.length) out.push(`Übungen ohne Satzangabe im Plan: ${an.missing.length}. Die App schätzt dort aus der letzten Einheit.`);
+  out.push('');
+  return out;
+}
+function xWeeks(p, o) {
+  const by = {};
+  S.sessions.filter(x => x.end != null && p.days.includes(x.dayId) && sessionSets(x) > 0).forEach(x => { const k = weekOf(x); (by[k] = by[k] || []).push(x); });
+  let keys = Object.keys(by).sort().reverse();
+  keys = o.range === 'all' ? keys : o.range === 'months3' ? keys.filter(k => k >= addDays(today(), -98)) : keys.slice(0, 8);
+  if (!keys.length) return [];
+  const out = ['### Wochen', '', '| Woche ab Montag | Einheiten | Tage | Sätze | Bewegte Kilos |', '| --- | --- | --- | --- | --- |'];
+  keys.forEach(k => {
+    const xs = by[k].sort((a, b) => a.start - b.start);
+    out.push(xTr([xDate(k), xs.length, xs.map(x => S.days[x.dayId] ? S.days[x.dayId].name : 'Einheit').join(', '), xs.reduce((a, x) => a + sessionSets(x), 0), xThou(xs.reduce((a, x) => a + sessionVolume(x), 0))]));
+  });
+  out.push('');
+  return out;
+}
+function xPlan(p, o) {
+  const fin = S.sessions.filter(x => x.end != null && p.days.includes(x.dayId) && sessionSets(x) > 0);
+  let info = `Trainingsziel: ${p.focus === 'kraft' ? 'Kraft' : 'Hypertrophie'} · Aufwärmsätze: ${p.warmup ? 'an' : 'aus'} · Einheiten: ${fin.length}`;
+  if (fin.length) {
+    const keys = fin.map(weekOf).sort(), a = new Date(keys[0] + 'T12:00:00'), b = new Date(keys[keys.length - 1] + 'T12:00:00');
+    info += ` · im Schnitt ${fmt(Math.round(fin.length / (Math.round((b - a) / (7 * 864e5)) + 1) * 10) / 10)} pro Woche`;
+  }
+  const out = [`## Plan: ${p.name}`, '', '- ' + info, `- Tage: ${p.days.map(id => S.days[id] && S.days[id].name).filter(Boolean).join(', ') || '–'}`, ''];
+  p.days.forEach(id => out.push(...xDay(id, o)));
+  out.push(...xAnalysis(p), ...xWeeks(p, o));
+  return out;
+}
+function xBody(o) {
+  const h = S.profile && S.profile.height;
+  let list = bodySorted().filter(e => BODY_FIELDS.some(f => e[f[0]] != null)).reverse();
+  if (o.range === 'months3') list = list.filter(e => e.date >= addDays(today(), -92)); else if (o.range === 'last8') list = list.slice(0, 12);
+  if (!list.length && !h) return [];
+  const out = ['## Körper', ''];
+  if (h) out.push(`Größe: ${fmt(h)} cm`, '');
+  if (list.length) {
+    out.push(`${o.range === 'all' ? 'Alle Einträge' : o.range === 'months3' ? 'Letzte 3 Monate' : 'Letzte 12 Einträge'}, neueste oben.`, '', '| Datum | ' + BODY_FIELDS.map(f => `${f[1]} ${f[2]}`).join(' | ') + ' |', '| --- |' + BODY_FIELDS.map(() => ' --- |').join(''));
+    list.forEach(e => out.push(xTr([xDate(e.date), ...BODY_FIELDS.map(f => e[f[0]] != null ? fmt(e[f[0]]) : '–')])));
+    out.push('');
+  }
+  return out;
+}
+function xImportInfo() {
+  const holds = [...HOLD_LIBS].map(id => LIB[id] && LIB[id].name).filter(Boolean);
+  const out = ['## Neuen Plan für die App ausgeben', '',
+    'Wenn du einen neuen Plan baust, gib ihn zusätzlich als JSON in einem Codeblock aus. Die App importiert diesen Text und legt daraus einen neuen Plan an. Bestehende Pläne und Einheiten bleiben unberührt.', '',
+    '```json', XEXAMPLE, '```', '',
+    'Regeln:',
+    '- `focus` ist `hyp` (Hypertrophie) oder `kraft`.',
+    '- `name` einer Übung: genau so schreiben wie in den Tabellen oben oder in der Liste unten. Unbekannte Namen legt die App als eigene Übung an. Dann zusätzlich `type` (`weight` oder `bw`) und `prim` (Hauptmuskeln) angeben, optional `sec`.',
+    `- Muskelnamen nur aus dieser Liste: ${S.muscles.join(', ')}.`,
+    '- `sets`, `rmin`, `rmax` sind Sätze und Wdh-Bereich je Übung und Tag. Bei Halteübungen sind es Sekunden.',
+    '- `goal` ist optional: `sets`, `reps`, `weight` (kg, bei Körpergewicht das Zusatzgewicht) und `step` (Steigerung in kg). Startgewichte aus dem Verlauf oben ableiten.',
+    '- `note` je Übung und je Tag ist optional.', '',
+    '### Übungsnamen der Bibliothek', ''];
+  AREAS.filter(a => a !== 'Alle' && a !== 'Körpergewicht').forEach(a => { const names = LIBRARY.filter(l => l.area === a).map(l => l.name); if (names.length) out.push(`- ${a}: ${names.join(', ')}`); });
+  if (holds.length) out.push('', `Halteübungen (Sätze in Sekunden): ${holds.join(', ')}`);
+  out.push('');
+  return out;
+}
+function buildExport(o) {
+  const plans = o.plans, fin = S.sessions.filter(x => x.end != null && plans.some(p => p.days.includes(x.dayId)) && sessionSets(x) > 0);
+  const dates = fin.map(x => x.date).sort();
+  const out = [`# Trainingsplan-Export: ${plans.map(p => p.name).join(' und ')}`, '',
+    `Exportiert am ${xDate(today())} · App ${APP_VERSION} · ${fin.length} ${fin.length === 1 ? 'Einheit' : 'Einheiten'}${dates.length ? ` · Daten vom ${xDate(dates[0])} bis ${xDate(dates[dates.length - 1])}` : ''}`,
+    `Verlauf in den Tabellen: ${XR[o.range] || XR.last8}`, '',
+    '## Lesehilfe', '', ...XHELP.map(t => '- ' + t), ''];
+  if ((o.note || '').trim()) out.push('## Meine Notiz', '', o.note.trim(), '');
+  if (o.body) out.push(...xBody(o));
+  plans.forEach(p => out.push(...xPlan(p, o)));
+  if (o.imp) out.push(...xImportInfo());
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
+}
+
+/* ---------- Plan importieren (von einer KI) ----------
+   impFind sucht den Plan im eingefügten Text, impBuild prüft ihn und ordnet die Übungen zu (ändert nichts),
+   impApply legt den neuen Plan an. Bestehende Übungen werden nie überschrieben. */
+const IMP_FORMAT = 'gym-plan-import';
+const impOne = v => (typeof v === 'string' || typeof v === 'number') ? String(v).replace(/\s+/g, ' ').trim() : '';
+const impMulti = v => typeof v === 'string' ? v.replace(/\r\n?/g, '\n').trim() : '';
+function impNum(v, lo, hi, dec) {
+  const n = typeof v === 'number' ? v : (typeof v === 'string' ? num(v) : null);
+  if (n == null || !isFinite(n) || n < lo || n > hi) return null;
+  return dec ? Math.round(n * 100) / 100 : Math.round(n);
+}
+// Teilstring ab Position i bis zur passenden schließenden Klammer, Anführungszeichen werden beachtet
+function impBalanced(s, i) {
+  let depth = 0, str = false;
+  for (let k = i; k < s.length; k++) {
+    const c = s[k];
+    if (str) { if (c === '\\') k++; else if (c === '"') str = false; }
+    else if (c === '"') str = true;
+    else if (c === '{') depth++;
+    else if (c === '}' && --depth === 0) return s.slice(i, k + 1);
+  }
+  return null;
+}
+// Typische Fehler in KI-Antworten: schräge Anführungszeichen und Komma vor der schließenden Klammer
+const impFix = s => s.replace(/[“”„]/g, '"').replace(/[‘’]/g, "'").replace(/,(\s*[}\]])/g, '$1');
+const impIsPlan = o => !!o && typeof o === 'object' && !Array.isArray(o) && (o.format === IMP_FORMAT || (!!o.plan && typeof o.plan === 'object') || Array.isArray(o.days));
+function impFind(text) {
+  const t = String(text || '').replace(/^﻿/, '').trim();
+  if (!t) return { error: 'Füge zuerst den Plan ein oder wähle eine Datei.' };
+  if (t.length > 1500000) return { error: 'Der Text ist zu lang für einen Plan.' };
+  const cands = [t], re = /```[^\n`]*\n([\s\S]*?)```/g;
+  let m; while ((m = re.exec(t))) if (m[1].trim()) cands.push(m[1].trim());
+  for (let i = t.indexOf('{'), n = 0; i >= 0 && n < 60; n++) {
+    const b = impBalanced(t, i);
+    if (b) { cands.push(b); i = t.indexOf('{', i + b.length); } else i = t.indexOf('{', i + 1);
+  }
+  const hits = []; let bad = t.includes(IMP_FORMAT), backup = false;
+  for (const c of cands) for (const s of [c, impFix(c)]) {
+    let o; try { o = JSON.parse(s); } catch (e) { if (/^[{[]/.test(c)) bad = true; continue; }
+    if (o && o.app === 'gym-tracker') backup = true;
+    else if (impIsPlan(o)) hits.push(o);
+    break;
+  }
+  const strong = hits.filter(o => o.format === IMP_FORMAT);
+  const pick = (strong.length ? strong : hits).pop();
+  if (pick) return { data: pick };
+  if (backup) return { error: 'Das ist ein Backup. Zum Wiederherstellen nimm „Backup wiederherstellen“.' };
+  if (bad) return { error: 'Das JSON im Text ist fehlerhaft, zum Beispiel ein fehlendes Komma oder eine fehlende Klammer. Bitte die KI, den Plan noch einmal vollständig auszugeben.' };
+  return { error: 'Im Text steht kein Plan im Import-Format. Bitte die KI, den Plan als JSON in einem Codeblock auszugeben, wie in der Export-Datei beschrieben.' };
+}
+function impMuscle(name) {
+  const q = norm(name).trim(); if (!q) return null;
+  const hit = S.muscles.find(x => norm(x) === q); if (hit) return hit;
+  const f = S.muscles.filter(x => hasAll(x, q));
+  return f.length === 1 ? f[0] : null;
+}
+function impMuscles(v, bad) {
+  const out = [];
+  (Array.isArray(v) ? v : typeof v === 'string' ? v.split(/[,;]/) : []).forEach(x => {
+    const s = impOne(x); if (!s) return;
+    const mu = impMuscle(s);
+    if (mu) { if (!out.includes(mu)) out.push(mu); } else if (!bad.includes(s)) bad.push(s);
+  });
+  return out;
+}
+// Reihenfolge: eigene Übung mit gleichem Namen, Bibliothek (deutsch oder englisch), eindeutiger Treffer über alle Wörter, sonst neu
+function impResolve(name) {
+  const q = norm(name).trim();
+  const mine = Object.values(S.exercises).find(e => norm(e.name).trim() === q);
+  if (mine) return { kind: 'mine', ex: mine };
+  let l = LIBRARY.find(x => norm(x.name).trim() === q || norm(x.en).trim() === q);
+  if (!l) { const f = LIBRARY.filter(x => hasAll(`${x.name} ${x.en}`, q)); if (f.length === 1) l = f[0]; }
+  if (!l) return { kind: 'custom' };
+  const own = mineFor(l.id);
+  return own ? { kind: 'mine', ex: own } : { kind: 'lib', lib: l };
+}
+function impPlanVals(e) {
+  let sets = impNum(e.sets, 1, 20), rmin = impNum(e.rmin, 1, 600), rmax = impNum(e.rmax, 1, 600);
+  if (rmin == null && rmax == null && e.reps != null) {
+    const r = String(e.reps).match(/(\d+)\s*[-–—]\s*(\d+)/);
+    if (r) { rmin = impNum(r[1], 1, 600); rmax = impNum(r[2], 1, 600); } else rmin = rmax = impNum(e.reps, 1, 600);
+  }
+  if (rmin && rmax && rmax < rmin) [rmin, rmax] = [rmax, rmin];
+  if (!rmin && rmax) rmin = rmax;
+  return (sets || rmin) ? { sets, rmin, rmax } : null;
+}
+function impGoalVals(g) {
+  if (!g || typeof g !== 'object') return null;
+  const v = { sets: impNum(g.sets, 1, 20), reps: impNum(g.reps, 1, 600), weight: impNum(g.weight, 0, 1000, true), step: impNum(g.step, 0.01, 100, true) };
+  return (v.reps == null && v.weight == null) ? null : v;
+}
+function impBuild(data) {
+  if (data.format != null && data.format !== IMP_FORMAT) return { error: 'Das ist kein Plan im Import-Format dieser App.' };
+  if (data.version != null && Number(data.version) > 1) return { error: 'Dieses Format ist neuer als deine App-Version.' };
+  const src = (data.plan && typeof data.plan === 'object' && !Array.isArray(data.plan)) ? data.plan : data;
+  const raw = Array.isArray(src.days) ? src.days : [];
+  if (!raw.length) return { error: 'Im Plan fehlen die Tage.' };
+  const warn = [], cnt = { days: 0, items: 0, mine: 0, lib: 0, custom: 0 }, noPlan = [], cust = {};
+  let base = impOne(src.name).slice(0, 60);
+  if (!base) { base = 'Importierter Plan'; warn.push('Der Plan hatte keinen Namen.'); }
+  let name = base, k = 2;
+  while (S.plans.some(p => norm(p.name) === norm(name))) name = `${base} (${k++})`;
+  if (name !== base) warn.push(`Einen Plan „${base}“ gibt es schon. Der neue heißt „${name}“.`);
+  const fo = norm(impOne(src.focus));
+  const focus = (fo === 'kraft' || fo === 'strength') ? 'kraft' : 'hyp';
+  if (fo && !['kraft', 'strength', 'hyp', 'hypertrophie', 'hypertrophy', 'muskelaufbau'].includes(fo)) warn.push(`Das Trainingsziel „${impOne(src.focus)}“ ist unbekannt. Die App nimmt Hypertrophie.`);
+  if (raw.length > 14) warn.push('Der Plan hat mehr als 14 Tage. Nur die ersten 14 werden angelegt.');
+  const days = [];
+  raw.slice(0, 14).forEach((d, i) => {
+    if (!d || typeof d !== 'object') return;
+    let dn = impOne(d.name).slice(0, 40);
+    if (!dn) { dn = `Tag ${i + 1}`; warn.push(`Tag ${i + 1} hatte keinen Namen.`); }
+    const list = Array.isArray(d.exercises) ? d.exercises : [], items = [], seen = new Set();
+    let over = false;
+    if (!list.length) warn.push(`„${dn}“ hat keine Übungen.`);
+    list.forEach(e0 => {
+      const e = typeof e0 === 'string' ? { name: e0 } : e0;
+      if (!e || typeof e !== 'object') return;
+      const given = impOne(e.name).slice(0, 60);
+      if (!given) { warn.push(`In „${dn}“ fehlt bei einer Übung der Name. Sie wurde ausgelassen.`); return; }
+      if (items.length >= 25 || cnt.items >= 100) { over = true; return; }
+      const r = impResolve(given);
+      const key = r.kind === 'mine' ? 'm' + r.ex.id : r.kind === 'lib' ? 'l' + r.lib.id : 'c' + norm(given);
+      if (seen.has(key)) { warn.push(`„${given}“ steht doppelt in „${dn}“. Die zweite wurde ausgelassen.`); return; }
+      seen.add(key);
+      const it = { given, kind: r.kind, name: given, hold: false, type: 'weight', prim: [], sec: [], plan: impPlanVals(e), goal: null, note: impMulti(e.note).slice(0, 500) };
+      if (r.kind === 'mine') { it.exId = r.ex.id; it.name = r.ex.name; it.type = r.ex.type; it.hold = isHold(r.ex); it.prim = [...r.ex.prim]; }
+      else if (r.kind === 'lib') { it.libId = r.lib.id; it.name = r.lib.name; it.type = r.lib.type; it.hold = HOLD_LIBS.has(r.lib.id); it.prim = [...r.lib.p]; }
+      else {
+        const bad = [], type = /^(bw|body|korper|koerper)/.test(norm(impOne(e.type))) ? 'bw' : 'weight';
+        const prim = impMuscles(e.prim, bad), sec = impMuscles(e.sec, bad).filter(x => !prim.includes(x)), first = cust[key];
+        if (bad.length) warn.push(`Unbekannte Muskeln bei „${given}“ ausgelassen: ${bad.join(', ')}.`);
+        // dieselbe neue Übung an mehreren Tagen ist eine Übung: Typ und Muskeln gelten für alle Vorkommen
+        if (!first) { Object.assign(it, { type, prim, sec }); cust[key] = it; }
+        else { if (!first.prim.length && prim.length) Object.assign(first, { type, prim, sec }); Object.assign(it, { type: first.type, prim: first.prim, sec: first.sec }); }
+      }
+      if (e.goal != null) {
+        it.goal = impGoalVals(e.goal);
+        if (!it.goal) warn.push(`Das Ziel bei „${it.name}“ wurde ausgelassen. Es braucht Wiederholungen oder ein Gewicht.`);
+      }
+      if (!it.plan) noPlan.push(it.name);
+      cnt[r.kind]++; cnt.items++; items.push(it);
+    });
+    if (over) warn.push(`Zu viele Übungen bei „${dn}“. Die weiteren wurden ausgelassen.`);
+    days.push({ name: dn, note: impMulti(d.note).slice(0, 500), items });
+  });
+  if (!days.some(d => d.items.length)) return { error: 'Im Plan steht keine Übung.' };
+  if (noPlan.length) warn.push(`Ohne Sätze und Wdh: ${noPlan.join(', ')}. Das kannst du in der Übung nachtragen.`);
+  const noMuscle = Object.values(cust).filter(i => !i.prim.length).map(i => i.name);
+  if (noMuscle.length) warn.push(`Neue Übungen ohne Hauptmuskel: ${noMuscle.join(', ')}. Sie fehlen in der Auswertung, bis du Muskeln ergänzt.`);
+  cnt.days = days.length;
+  return { plan: { name, focus, warmup: src.warmup === true, days }, warnings: warn, counts: cnt };
+}
+// Legt den Plan an. Plan-Angaben einer Übung, die schon anderswo vorkommt, gehen nur an den neuen Tag, nie an die Übung selbst.
+function impApply(pl) {
+  const p = newPlan(pl.name, pl.days.map(d => d.name));
+  p.focus = pl.focus; p.warmup = pl.warmup;
+  const made = {}, todo = [];
+  pl.days.forEach((d, i) => {
+    const day = S.days[p.days[i]]; day.note = d.note;
+    d.items.forEach(it => {
+      let ex = it.kind === 'mine' ? S.exercises[it.exId] : it.kind === 'lib' ? mineFor(it.libId) : made[norm(it.name)];
+      if (!ex) {
+        const l = it.kind === 'lib' ? LIB[it.libId] : null;
+        ex = { id: uid(), name: it.name, lib: l ? l.id : null, prim: l ? [...l.p] : [...it.prim], sec: l ? [...(l.s || [])] : [...it.sec], type: l ? l.type : it.type, desc: '', image: null, note: '', goal: null, step: null, plan: null };
+        S.exercises[ex.id] = ex;
+        if (!l) made[norm(it.name)] = ex;
+      }
+      if (!day.exercises.includes(ex.id)) day.exercises.push(ex.id);
+      todo.push({ ex, day, it });
+    });
+  });
+  todo.forEach(({ ex, day, it }) => {
+    if (it.plan) {
+      if (daysWith(ex.id).length > 1 || ex.plan) { day.plans = day.plans || {}; day.plans[ex.id] = { ...it.plan }; }
+      else ex.plan = { ...it.plan };
+    }
+    if (it.goal) setGoal(ex.id, day.id, { ...it.goal });
+    if (it.note) setNote(ex.id, day.id, it.note);
+  });
+  return p;
+}
+
 /* ---------- Navigation ---------- */
-const ui = { edit: null, folds: {}, draft: null, q: '', pq: '', pa: 'Alle', la: 'Alle', libTab: null, per: 'week', half: true, backup: null };
+const ui = { edit: null, folds: {}, draft: null, q: '', pq: '', pa: 'Alle', la: 'Alle', libTab: null, per: 'week', half: true, backup: null, x: null, imp: null };
 let stack = [];
 function go(view, params = {}) {
   const cur = stack[stack.length - 1];
@@ -1486,7 +1881,8 @@ const Views = {
     if (!S.plans.length) {
       body = `<div class="empty"><p>Leg deinen Trainingsplan an. Die Vorlage erstellt die Tage Push, Pull, Legs und Calisthenics, die Übungen wählst du aus der Bibliothek oder legst sie selbst an.</p>
         <button class="btn btn-primary" data-a="plan-template">Plan aus Vorlage erstellen</button>
-        <button class="btn" data-a="plan-new">Leeren Plan erstellen</button></div>`;
+        <button class="btn" data-a="plan-new">Leeren Plan erstellen</button>
+        <button class="btn" data-a="imp-open">Plan importieren</button></div>`;
     } else {
       const cur = findPlan(S.currentPlan) || S.plans[0];
       const others = S.plans.filter(p => p !== cur);
@@ -1506,7 +1902,8 @@ const Views = {
           const n = p.days.length, last = lastPlanDate(p);
           return `<button class="row" data-a="open-plan" data-id="${p.id}"><div class="row-main"><div class="row-title">${esc(p.name)}</div><div class="row-sub">${n} ${n === 1 ? 'Tag' : 'Tage'}${last ? `, zuletzt ${rel(last)}` : ''}</div></div>${ICON.chev}</button>`;
         }).join('')}</div>` : ''}
-        <button class="btn btn-line" data-a="plan-new">${ICON.plus}Neuer Plan</button>`;
+        <button class="btn btn-line" data-a="plan-new">${ICON.plus}Neuer Plan</button>
+        <button class="btn btn-line" data-a="imp-open">Plan importieren</button>`;
     }
     const wk = muscleStats('week', false).sets;
     const n = Object.keys(S.exercises).length;
@@ -1553,6 +1950,7 @@ const Views = {
       <p class="hint">Zum Beispiel „Afternoon Push“ statt „Push“ in „Letzte Einheiten“.</p>
       ${S.currentPlan !== id ? `<button class="btn btn-primary" data-a="plan-current" data-id="${id}">Als aktuellen Plan festlegen</button>` : ''}
       <button class="btn" data-a="plan-rename" data-id="${id}">Plan umbenennen</button>
+      <button class="btn" data-a="xp-open" data-id="${id}">Plan exportieren</button>
       <button class="btn btn-danger" data-a="plan-delete" data-id="${id}">Plan löschen</button>`;
     } else {
       body = `<div class="rows">${p.days.map(dId => {
@@ -1807,6 +2205,10 @@ const Views = {
       <div class="stats"><div><b>${Object.keys(S.exercises).length}</b><span>Übungen</span></div><div><b>${trainings}</b><span>Trainings</span></div><div><b id="storage">–</b><span>Speicher</span></div></div>
       <button class="btn btn-primary" data-a="backup-make">Backup erstellen</button>
       <button class="btn" data-a="import">Backup wiederherstellen</button>
+      <div class="group">Pläne und KI</div>
+      <p class="hint" style="margin-top:6px">Exportiere einen Plan als Text, lass ihn von einer KI auswerten oder neu bauen und hol dir den Vorschlag zurück in die App.</p>
+      <button class="btn" data-a="xp-open">Plan exportieren</button>
+      <button class="btn" data-a="imp-open">Plan importieren</button>
       ${preUpdate ? `<div class="group">Sicherheitskopie</div><p class="hint" style="margin-top:6px">Automatische Kopie vom ${esc(new Date(preUpdate.at).toLocaleDateString('de-DE'))} mit ${(preUpdate.state.sessions || []).length} Einheiten. Sie entstand vor dem letzten Update des Datenformats. Neuere Einheiten sind darin nicht enthalten.</p><button class="btn" data-a="pre-restore">Diesen Stand wiederherstellen</button>` : ''}
       <button class="btn btn-danger" style="margin-top:36px" data-a="wipe">Alle Daten löschen</button>
       <div style="margin-top:28px">${fold('news', 'Was ist neu', CHANGELOG.slice(0, 3).map(c => `<p class="news-v">Version ${esc(c.v)}</p><div class="news">${c.items.map(t => `<p>${esc(t)}</p>`).join('')}</div>`).join(''))}</div>
@@ -2401,6 +2803,122 @@ async function showStorage() {
   try { const e = await navigator.storage.estimate(); if (el) el.textContent = fmtBytes(e.usage || 0); } catch (e) {}
 }
 
+/* Export-Fenster: Plan, Zeitraum, Körperwerte, Import-Format und Notiz. Jeder Tipp zeichnet das Fenster neu, die Notiz bleibt erhalten. */
+const xpOpts = () => { const x = ui.x; return { plans: S.plans.filter(p => x.plans.includes(p.id)), range: x.range, body: x.body, imp: x.imp, note: x.note }; };
+function xpHtml() {
+  const x = ui.x, size = fmtBytes(new Blob([buildExport(xpOpts())]).size);
+  const sw = (a, on, label, extra = '') => `<button class="switch-row" data-a="${a}" ${extra} role="switch" aria-checked="${on}"><span>${label}</span><span class="switch ${on ? 'on' : ''}"></span></button>`;
+  return `<div class="sheet-title">Plan exportieren</div>
+    <p class="sheet-text">Eine Textdatei für eine KI: Plan, Verlauf Satz für Satz, Rekorde und Auswertung. Ohne Bilder.</p>
+    <div class="group">${S.plans.length > 1 ? 'Pläne' : 'Plan'}</div>
+    ${S.plans.length > 1 ? S.plans.map(p => sw('xp-plan', x.plans.includes(p.id), esc(p.name), `data-id="${p.id}"`)).join('') : `<p class="sheet-text" style="color:var(--chalk)">${esc(S.plans[0].name)}</p>`}
+    <div class="group">Verlauf in den Tabellen</div>
+    <div class="seg seg3">${[['last8', 'Letzte 8'], ['months3', '3 Monate'], ['all', 'Alles']].map(([v, t]) => `<button class="${x.range === v ? 'on' : ''}" data-a="xp-range" data-v="${v}">${t}</button>`).join('')}</div>
+    <p class="hint">Einheiten je Übung und Tag. Rekorde rechnen immer über alle Einheiten.</p>
+    <div class="group">Dazu</div>
+    ${sw('xp-body', x.body, 'Körperwerte')}${sw('xp-imp', x.imp, 'Import-Format und Übungsnamen')}
+    <p class="hint">Mit dem Import-Format kann die KI neue Pläne so ausgeben, dass die App sie einlesen kann.</p>
+    <div class="group">Notiz an die KI</div>
+    <textarea class="field note-field" id="x-note" placeholder="Ziel, was dich stört, wie viel Zeit du hast" autocomplete="off">${esc(x.note)}</textarea>
+    <p class="hint">Etwa ${size}.</p>
+    <button class="btn btn-primary" data-a="xp-share">Teilen oder speichern</button>
+    <button class="btn" data-a="xp-copy">Text kopieren</button>
+    <button class="btn" data-a="sheet-close">Schließen</button>`;
+}
+function xpRender() {
+  if (!sheetEl || !ui.x) return;
+  const box = sheetEl.querySelector('.sheet'), ta = box.querySelector('#x-note'), st = box.scrollTop;
+  if (ta) ui.x.note = ta.value;
+  box.innerHTML = xpHtml(); box.scrollTop = st;
+}
+function openExport(ids) {
+  if (!S.plans.length) { toast('Leg zuerst einen Plan an'); return; }
+  const cur = findPlan(S.currentPlan) || S.plans[0], old = ui.x || {};
+  ui.x = { plans: ids && ids.length ? ids : [cur.id], range: old.range || 'last8', body: old.body !== false, imp: old.imp !== false, note: old.note || '' };
+  openSheet(xpHtml());
+}
+function exportText() {
+  const x = ui.x; if (!x) return null;
+  const ta = sheetEl && sheetEl.querySelector('#x-note'); if (ta) x.note = ta.value;
+  const o = xpOpts(); if (!o.plans.length) { toast('Wähle mindestens einen Plan'); return null; }
+  const base = xSlug(o.plans.map(p => p.name).join(' ')).slice(0, 48).replace(/-+$/, '') || 'plan';
+  return { text: buildExport(o), name: `plan-export-${base}-${today()}.md` };
+}
+// Datei für das Teilen-Menü: erst als Markdown, wenn das Gerät das nicht annimmt als Text
+function exportFile(text, name) {
+  for (const type of ['text/markdown', 'text/plain']) {
+    const f = new File([text], name, { type });
+    try { if (navigator.canShare && navigator.canShare({ files: [f] })) return f; } catch (e) {}
+  }
+  return new File([text], name, { type: 'text/markdown' });
+}
+function legacyCopy(text) {
+  const t = document.createElement('textarea');
+  t.value = text; t.setAttribute('readonly', ''); t.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+  document.body.appendChild(t); t.select(); t.setSelectionRange(0, text.length);
+  let ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+  t.remove(); return ok;
+}
+
+/* Import-Fenster: Plan einfügen oder Datei wählen, Vorschau, anlegen. Die Eingabe bleibt beim Wechsel zwischen Eingabe und Vorschau erhalten. */
+function impInputHtml(msg) {
+  return `<div class="sheet-title">Plan importieren</div>
+    <p class="sheet-text">Füge den Plan ein, den dir die KI im Import-Format ausgegeben hat, oder wähle eine Datei. Danach siehst du eine Vorschau. Bestehende Pläne und Einheiten bleiben unberührt.</p>
+    <textarea class="field note-field imp-field" id="imp-text" placeholder="Plan hier einfügen" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">${esc(ui.imp.text)}</textarea>
+    ${msg ? `<p class="hint imp-err">${esc(msg)}</p>` : ''}
+    <button class="btn btn-primary" data-a="imp-check">Prüfen</button>
+    <button class="btn" data-a="imp-file">Datei wählen</button>
+    <button class="btn" data-a="sheet-close">Abbrechen</button>`;
+}
+function impPreviewHtml(r) {
+  const pl = r.plan, c = r.counts, tag = { mine: 'aus deinen Übungen', lib: 'aus der Bibliothek', custom: 'neu angelegt' };
+  const rows = d => d.items.length ? d.items.map(it => {
+    const sub = [it.plan ? xPlanFrom(it.plan, it.hold) : 'ohne Sätze und Wdh', it.goal ? 'Ziel ' + xGoalFrom(it.goal, it.type, it.hold) : '', tag[it.kind]].filter(Boolean).join(' · ');
+    return `<div class="row imp-row"><div class="row-main"><div class="row-title">${esc(it.name)}</div><div class="row-sub">${esc(sub)}</div></div></div>`;
+  }).join('') : '<div class="row imp-row"><div class="row-main"><div class="row-sub">Keine Übungen</div></div></div>';
+  return `<div class="sheet-title">Plan prüfen</div>
+    <p class="sheet-text"><b>${esc(pl.name)}</b>, ${pl.focus === 'kraft' ? 'Kraft' : 'Hypertrophie'}, ${c.days} ${c.days === 1 ? 'Tag' : 'Tage'}, ${c.items} ${c.items === 1 ? 'Übung' : 'Übungen'}. Es entsteht ein neuer Plan, nichts Bestehendes wird verändert.</p>
+    ${r.warnings.length ? `<div class="group">Hinweise</div>${r.warnings.map(w => `<p class="hint imp-warn">${esc(w)}</p>`).join('')}` : ''}
+    ${pl.days.map(d => `<div class="group">${esc(d.name)}</div>${d.note ? `<p class="hint">${esc(d.note)}</p>` : ''}<div class="rows">${rows(d)}</div>`).join('')}
+    <button class="btn btn-primary" data-a="imp-go">Plan anlegen</button>
+    <button class="btn" data-a="imp-back">Zurück</button>`;
+}
+function impRender(msg, top) {
+  if (!sheetEl || !ui.imp) return;
+  const box = sheetEl.querySelector('.sheet'), ta = box.querySelector('#imp-text'), st = box.scrollTop;
+  if (ta) ui.imp.text = ta.value;
+  box.innerHTML = ui.imp.res ? impPreviewHtml(ui.imp.res) : impInputHtml(msg);
+  box.scrollTop = top ? 0 : st;
+}
+function openImport() {
+  ui.imp = { text: (ui.imp && ui.imp.text) || '', res: null };
+  openSheet(impInputHtml());
+}
+function impRun() {
+  if (!ui.imp) return;
+  const ta = sheetEl && sheetEl.querySelector('#imp-text'); if (ta) ui.imp.text = ta.value;
+  const f = impFind(ui.imp.text), r = f.error ? f : impBuild(f.data);
+  if (r.error) { ui.imp.res = null; impRender(r.error); return; }
+  ui.imp.res = r; impRender(null, true);
+}
+// Das Dateifeld entsteht erst beim ersten Tipp und bleibt danach im Dokument, damit das iPhone die Auswahl zurückmeldet
+function impPickFile() {
+  let inp = document.getElementById('file-plan');
+  if (!inp) {
+    inp = document.createElement('input'); inp.type = 'file'; inp.id = 'file-plan'; inp.className = 'hidden';
+    inp.addEventListener('change', async () => {
+      const f = inp.files && inp.files[0]; inp.value = '';
+      if (!f || !ui.imp) return;
+      if (f.size > 1500000) { impRender('Die Datei ist zu groß für einen Plan.'); return; }
+      let text; try { text = await f.text(); } catch (err) { impRender('Die Datei konnte nicht gelesen werden.'); return; }
+      const ta = sheetEl && sheetEl.querySelector('#imp-text'); if (ta) ta.value = text;
+      ui.imp.text = text; impRun();
+    });
+    document.body.appendChild(inp);
+  }
+  inp.click();
+}
+
 /* ---------- Aktionen ---------- */
 const exCtx = () => { const c = stack[stack.length - 1]; return c.view === 'ex' ? c.params : null; };
 function startDraft(id) {
@@ -2914,6 +3432,46 @@ const A = {
       if (e && e.name === 'AbortError') return;
       download(f); backupDone();
     }
+  },
+  'xp-open': el => openExport(el.dataset.id ? [el.dataset.id] : null),
+  'xp-plan': el => {
+    const x = ui.x; if (!x) return;
+    const id = el.dataset.id, i = x.plans.indexOf(id);
+    if (i > -1) { if (x.plans.length === 1) { toast('Mindestens ein Plan'); return; } x.plans.splice(i, 1); } else x.plans.push(id);
+    xpRender();
+  },
+  'xp-range': el => { if (!ui.x) return; ui.x.range = el.dataset.v; xpRender(); },
+  'xp-body': () => { if (!ui.x) return; ui.x.body = !ui.x.body; xpRender(); },
+  'xp-imp': () => { if (!ui.x) return; ui.x.imp = !ui.x.imp; xpRender(); },
+  'xp-share': async () => {
+    const t = exportText(); if (!t) return;
+    const f = exportFile(t.text, t.name);
+    try {
+      if (navigator.canShare && navigator.canShare({ files: [f] })) await navigator.share({ files: [f] });
+      else download(f);
+      closeSheet(); toast('Export bereit');
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
+      download(f); closeSheet(); toast('Export gesichert');
+    }
+  },
+  'xp-copy': async () => {
+    const t = exportText(); if (!t) return;
+    let ok = false;
+    try { await navigator.clipboard.writeText(t.text); ok = true; } catch (e) { ok = legacyCopy(t.text); }
+    toast(ok ? 'Text kopiert' : 'Kopieren hat nicht geklappt');
+  },
+  'imp-open': () => openImport(),
+  'imp-check': () => impRun(),
+  'imp-file': () => impPickFile(),
+  'imp-back': () => { if (ui.imp) { ui.imp.res = null; impRender(); } },
+  'imp-go': () => {
+    const r = ui.imp && ui.imp.res; if (!r) return;
+    const snap = JSON.stringify(S);
+    let p;
+    try { p = impApply(r.plan); }
+    catch (err) { S = JSON.parse(snap); ui.imp.res = null; impRender('Der Import hat nicht geklappt. Es wurde nichts geändert.'); return; }
+    save(); ui.imp = null; closeSheet(); go('plan', { id: p.id }); toast('Plan angelegt');
   },
   'pre-restore': async () => {
     if (!preUpdate) return;
