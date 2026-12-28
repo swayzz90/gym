@@ -16,6 +16,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&display=swap" rel="stylesheet">
 <title>Gym</title>
+<script>try{var t=localStorage.getItem('gym-theme');if(t==='onyx'||t==='milk')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
 <style>
 :root{
   --black:#000;
@@ -507,6 +508,158 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,*::-webkit-scrollbar{display:non
 .imp-warn{margin-top:6px}
 .imp-row{min-height:0;padding:12px 0}
 .imp-row .row-sub{white-space:normal;display:block;line-height:1.35}
+
+/* V5.21: Designs. Ohne data-theme gilt das bisherige Schwarz, alles hier wirkt nur auf Onyx und Milchglas.
+   Die Auswahl in den Einstellungen (.themes) gilt für alle. */
+.themes{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:8px 0 4px}
+.theme-opt{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 6px 10px;border-radius:20px;border:2px solid transparent;text-align:center;min-width:0}
+.theme-opt.on{border-color:var(--chalk)}
+.theme-name{font-size:15px;font-weight:600;margin-top:6px}
+.theme-sub{font-size:12px;color:var(--ash)}
+.tp{display:flex;flex-direction:column;justify-content:flex-end;gap:6px;width:100%;aspect-ratio:9/16;border-radius:14px;padding:8px;border:1px solid var(--steel)}
+.tp i{display:block;height:18%;border-radius:8px}
+.tp i:first-child{height:30%}
+.tp-black{background:#000}
+.tp-black i{border-bottom:1px solid #444;border-radius:0}
+.tp-onyx{background:radial-gradient(120% 60% at 0% 10%,rgba(255,255,255,.3),transparent 70%),radial-gradient(120% 60% at 100% 75%,rgba(205,212,228,.22),transparent 70%),#050506}
+.tp-onyx i{background:rgba(255,255,255,.12);box-shadow:inset 1px 1px 0 rgba(255,255,255,.4),inset -1px -1px 0 rgba(255,255,255,.14)}
+.tp-milk{background:radial-gradient(120% 60% at 0% 10%,#fff,transparent 70%),radial-gradient(120% 60% at 100% 65%,rgba(148,152,166,.6),transparent 70%),#e9e9ec}
+.tp-milk i{background:rgba(255,255,255,.7);box-shadow:inset 1px 1px 0 #fff,0 2px 6px rgba(30,30,45,.16)}
+
+html[data-theme="onyx"]{
+  --black:#050506;--iron:rgba(255,255,255,.09);--steel:rgba(255,255,255,.14);--chalk:#fff;--ash:#b6b6bd;--smoke:#96969e;--danger:#ff6b62;
+  --g1:rgba(255,255,255,.12);--g2:rgba(255,255,255,.045);--rim:rgba(255,255,255,.13);--hl:rgba(255,255,255,.3);--hl2:rgba(255,255,255,.11);--sh:rgba(0,0,0,.45);
+  --well:rgba(0,0,0,.34);--pill:rgba(36,36,42,.58);--pop:rgba(24,24,29,.8);--shade:rgba(0,0,0,.55);--zone:rgba(255,255,255,.14);--zone-rim:rgba(255,255,255,.35);
+  --page:radial-gradient(120% 50% at 0% 8%,rgba(255,255,255,.18),transparent 70%),radial-gradient(110% 55% at 108% 46%,rgba(205,212,228,.14),transparent 70%),radial-gradient(120% 50% at 8% 100%,rgba(255,255,255,.12),transparent 70%),#050506;
+}
+html[data-theme="milk"]{
+  --black:#e9e9ec;--iron:rgba(28,28,48,.065);--steel:rgba(28,28,48,.13);--chalk:#0c0c0e;--ash:#4e4e57;--smoke:#63636c;--danger:#bd2a21;
+  --g1:rgba(255,255,255,.82);--g2:rgba(255,255,255,.5);--rim:rgba(45,40,70,.11);--hl:#fff;--hl2:rgba(255,255,255,.75);--sh:rgba(30,30,45,.13);
+  --well:rgba(255,255,255,.78);--pill:rgba(255,255,255,.68);--pop:rgba(246,246,249,.86);--shade:rgba(30,30,45,.34);--zone:rgba(0,0,0,.09);--zone-rim:rgba(0,0,0,.3);
+  --page:radial-gradient(120% 50% at 0% 6%,#fff,transparent 70%),radial-gradient(110% 55% at 108% 46%,rgba(148,152,168,.42),transparent 70%),radial-gradient(120% 50% at 6% 100%,rgba(170,170,182,.5),transparent 70%),#e9e9ec;
+  color-scheme:light;
+}
+html[data-theme]{--card:linear-gradient(160deg,var(--g1),var(--g2));--edge:inset 1px 1px 0 var(--hl),inset -1px -1px 0 var(--hl2)}
+/* Der Hintergrund steht fest, die Glasflächen liegen darüber. Echte Unschärfe nur dort, wo etwas darunter durchläuft
+   (Leiste oben, Titelkarte über dem Bild, Fenster, Hinweise), sonst würde das Scrollen auf dem iPhone unnötig rechnen. */
+html[data-theme] body{background:transparent}
+html[data-theme] body::after{content:"";position:fixed;left:0;right:0;top:0;height:100vh;height:100lvh;z-index:-1;background:var(--page);pointer-events:none}
+html[data-theme] body::before{background:linear-gradient(to bottom,var(--black) 55%,transparent)}
+
+/* Leiste oben: schwebende Knöpfe */
+html[data-theme] .bar{background:transparent}
+html[data-theme] .bar::before{content:"";position:absolute;left:0;right:0;top:0;bottom:-16px;z-index:-1;background:linear-gradient(to bottom,var(--black) 55%,transparent);pointer-events:none}
+html[data-theme] .bar:has(+ .ex-hero)::before{opacity:0;transition:opacity .2s}
+html[data-theme].scrolled .bar:has(+ .ex-hero)::before{opacity:1}
+html[data-theme] .bar-back,html[data-theme] .bar-btn{background:var(--pill);border:1px solid var(--rim);border-radius:999px;box-shadow:var(--edge),0 6px 18px var(--sh);height:42px;-webkit-backdrop-filter:blur(18px) saturate(180%);backdrop-filter:blur(18px) saturate(180%)}
+html[data-theme] .bar-back{padding:0 16px 0 8px}
+html[data-theme] .bar-btn{padding:0 16px}
+html[data-theme] .bar-right{gap:6px}
+
+/* Karten */
+html[data-theme] .rows,html[data-theme] .cur-plan,html[data-theme] .rep-card,html[data-theme] .day,html[data-theme] .fold,html[data-theme] .sets,
+html[data-theme] .last,html[data-theme] .plan-line,html[data-theme] .goal,html[data-theme] .stats,html[data-theme] .model-card,html[data-theme] .idle,
+html[data-theme] .idle-note,html[data-theme] .srow,html[data-theme] .bar-row,html[data-theme] .ana-row{
+  background:var(--card);border:1px solid var(--rim);box-shadow:var(--edge),0 10px 26px var(--sh);border-radius:24px}
+html[data-theme] .rows{padding:0 14px;margin-top:8px}
+html[data-theme] .rows>:last-child,html[data-theme] .rows>.lib-row:last-child .row{border-bottom:0}
+html[data-theme] .recent-wrap{margin-top:14px}
+html[data-theme] .group+.rows{margin-top:6px}
+html[data-theme] .day{padding:16px 18px 14px;margin-bottom:10px}
+html[data-theme] .fold{padding:0 16px;margin-bottom:8px}
+html[data-theme] .fold:first-of-type{margin-top:18px}
+html[data-theme] .fold .rows{background:none;border:0;box-shadow:none;border-radius:0;padding:0;margin:0}
+html[data-theme] .sets{padding:12px 10px 2px}
+html[data-theme] .last{padding:12px 16px}
+html[data-theme] .plan-line{padding:13px 16px}
+html[data-theme] .goal{padding:14px 16px 16px}
+html[data-theme] .stats{padding:0 16px}
+html[data-theme] .srow,html[data-theme] .bar-row,html[data-theme] .ana-row{padding:13px 16px;margin-bottom:8px}
+html[data-theme] .srow:first-of-type{border-top:1px solid var(--rim)}
+html[data-theme] .idle-note{color:var(--ash)}
+
+/* Startseite */
+html[data-theme] .cur-plan{border-radius:30px;padding:8px;overflow:visible}
+html[data-theme] .cur-head{padding:8px 10px 12px}
+html[data-theme] .cur-days{gap:8px;background:transparent;border-top:0}
+html[data-theme] .cur-day{background:var(--card);border:1px solid var(--rim);border-radius:22px;box-shadow:var(--edge)}
+html[data-theme] .cur-day:active{background:var(--iron)}
+html[data-theme] .cur-day.live-day{background:var(--chalk);color:var(--black);border-color:var(--chalk)}
+html[data-theme] .cur-day.live-day .cd-meta{color:var(--black);opacity:.75}
+html[data-theme] .rep-card{border-radius:26px}
+html[data-theme] .live,html[data-theme] .next{border-radius:26px;box-shadow:inset 0 1px 1px rgba(255,255,255,.5),0 12px 28px var(--sh)}
+
+/* Knöpfe */
+html[data-theme] .btn{border-radius:999px;background:var(--card);border:1px solid var(--rim);box-shadow:var(--edge),0 6px 18px var(--sh)}
+html[data-theme] .btn-primary{background:var(--chalk);color:var(--black);border-color:var(--chalk);box-shadow:inset 0 1px 1px rgba(255,255,255,.45),0 10px 24px var(--sh)}
+html[data-theme] .btn-line{color:var(--ash)}
+html[data-theme] .icon-btn,html[data-theme] .steps button,html[data-theme] .bw-btn,html[data-theme] .drop-btn,html[data-theme] .chip,html[data-theme] .g-chip,html[data-theme] .info-btn{background:var(--card);border:1px solid var(--rim);box-shadow:var(--edge)}
+html[data-theme] .icon-btn,html[data-theme] .steps button,html[data-theme] .bw-btn,html[data-theme] .drop-btn{border-radius:999px}
+html[data-theme] .steps button:active,html[data-theme] .bw-btn:active{background:var(--steel)}
+html[data-theme] .chip.on,html[data-theme] .g-chip.on,html[data-theme] .bw-btn.on{background:var(--chalk);color:var(--black);border-color:var(--chalk)}
+html[data-theme] .chip-add{border-style:dashed}
+html[data-theme] .g-chip.red{background:transparent;border-color:transparent}
+html[data-theme] .g-chip.red.on{background:transparent}
+
+/* Felder und Sätze */
+html[data-theme] .seg{background:var(--well);border:1px solid var(--rim);border-radius:24px}
+html[data-theme] .seg button{border-radius:20px}
+html[data-theme] .field{background:var(--well);border:1px solid var(--rim);border-radius:18px;box-shadow:inset 0 2px 6px rgba(0,0,0,.09)}
+html[data-theme] .field:focus{border-color:var(--chalk)}
+html[data-theme] .inp{border-radius:16px;border:1px solid var(--rim);box-shadow:inset 0 2px 6px rgba(0,0,0,.09)}
+html[data-theme] .set:not(.done) .inp{background:var(--well)}
+html[data-theme] .set.done .inp{background:transparent;border-color:var(--steel);box-shadow:none}
+html[data-theme] .set .inp:focus{border-color:var(--chalk)}
+html[data-theme] .set-no{border-radius:14px}
+html[data-theme] .check{box-shadow:var(--edge)}
+html[data-theme] .set.done .check{box-shadow:inset 0 1px 1px rgba(255,255,255,.45),0 6px 16px var(--sh)}
+html[data-theme] .thumb{border-radius:16px}
+html[data-theme] .photo-thumb{border-radius:18px}
+html[data-theme] .photo-add,html[data-theme] .hero-empty,html[data-theme] .img-pick{border-radius:22px}
+
+/* Übung: Bild bis unter die Knöpfe, Name auf einer Glaskarte darüber */
+html[data-theme] .hero{background:transparent}
+html[data-theme] .hero.ex-hero{margin-top:-50px;min-height:170px}
+html[data-theme] .ex-head{margin:12px -6px 0;padding:14px 18px 16px;border-radius:30px;background:var(--pill);border:1px solid var(--rim);box-shadow:var(--edge),0 10px 26px var(--sh);-webkit-backdrop-filter:blur(22px) saturate(180%);backdrop-filter:blur(22px) saturate(180%)}
+html[data-theme] .ex-hero+.ex-head{position:relative;margin-top:-34px}
+html[data-theme] .ex-head .ex-name{margin:0 0 10px}
+html[data-theme] .tag{border-color:var(--rim);background:var(--card);box-shadow:var(--edge)}
+html[data-theme] .tag.sec{border-style:solid;color:var(--ash);background:transparent}
+
+/* Sonstiges */
+html[data-theme] .switch::after{box-shadow:0 1px 4px rgba(0,0,0,.3)}
+html[data-theme="milk"] .switch::after{background:#fff}
+html[data-theme] .goal.ready,html[data-theme] .ana-row.good .badge{border-color:var(--chalk)}
+html[data-theme] .goal.ready{background:var(--chalk)}
+html[data-theme] .goal.ready .goal-top,html[data-theme] .goal.ready .goal-sub{color:var(--black);opacity:.75}
+html[data-theme] .goal.ready .track{background:rgba(128,128,128,.4)}
+html[data-theme] .ana-track .zone{background:var(--zone);border-color:var(--zone-rim)}
+html[data-theme] .lib-imgs figcaption{color:#fff}
+
+/* Fenster und Hinweise */
+html[data-theme] .sheet-bg{background:var(--shade)}
+html[data-theme] .sheet{background:var(--pop);border:1px solid var(--rim);border-bottom:0;border-radius:34px 34px 0 0;box-shadow:inset 0 1px 0 var(--hl);-webkit-backdrop-filter:blur(30px) saturate(180%);backdrop-filter:blur(30px) saturate(180%)}
+html[data-theme] .toast{box-shadow:0 10px 26px var(--sh)}
+
+/* Zurück wischen: beide Ebenen brauchen denselben deckenden Hintergrund */
+html[data-theme] body.swiping #app::before{content:"";position:absolute;left:calc(50% - 50vw);width:100vw;top:calc(var(--sy,0px) - env(safe-area-inset-top,0px));height:100vh;height:100lvh;z-index:-1;background:var(--page);pointer-events:none}
+html[data-theme] #under{background:var(--page)}
+html[data-theme] .under-bar{background:transparent}
+html[data-theme] .under-body{overflow:visible}
+html[data-theme] .under-shade{background:var(--shade)}
+/* Tage in der Planansicht sind selbst Karten, die Liste darum bekommt keine zweite */
+html[data-theme] .rows:has(>.day){background:none;border:0;box-shadow:none;padding:0;margin-top:14px}
+html[data-theme] .rows:has(>.day)>.day{border-bottom:1px solid var(--rim);padding:16px 16px 14px}
+html[data-theme] .rows .day-name{font-size:46px}
+/* Kacheln auf der Startseite: weniger Rand, damit lange Tagesnamen in eine Zeile passen */
+html[data-theme] .cur-plan{padding:7px}
+html[data-theme] .cur-days{gap:6px}
+html[data-theme] .cur-day{padding-left:11px;padding-right:11px}
+/* Die Körperfigur besteht aus weißen Linien, auf hellem Grund werden sie dunkel */
+html[data-theme="milk"] .bm-img{filter:invert(1);opacity:.55}
+/* Gewählte Knöpfe ohne hellen Innenrand, Abstand zwischen Wochenzeile und Übungskarten */
+html[data-theme] .chip.on,html[data-theme] .g-chip.on,html[data-theme] .bw-btn.on{box-shadow:none}
+html[data-theme] .rows+.srow{margin-top:10px}
 </style>
 </head>
 <body>
@@ -522,9 +675,14 @@ window.BODY_IMG="data:image/webp;base64,UklGRgiwAABXRUJQVlA4WAoAAAAQAAAAZwEA9wMA
 /* ---------- Grundlagen ---------- */
 const $app = document.getElementById('app');
 const SCHEMA = 13;
-const APP_VERSION = '5.20';
+const APP_VERSION = '5.21';
 // Was ist neu: kurze Zeilen pro Version, neueste zuerst. Wird nach einem Update einmal angezeigt.
 const CHANGELOG = [
+  { v: '5.21', items: [
+    'Neu: Einstellungen, auf der Startseite unter „Mehr“.',
+    'Drei Designs zur Wahl: Schwarz wie bisher, Onyx (dunkles Glas) und Milchglas (helles Glas).',
+    'Deine Daten bleiben unverändert. Das Design merkt sich die App auf diesem iPhone.'
+  ] },
   { v: '5.20', items: [
     'Tagesansicht: Bei jeder Übung steht jetzt Sätze × Wdh-Bereich aus deinem Plan, passend zum Tag.',
     'Die Angabe „zuletzt …“ ist dort weg. Gewicht und Wdh der letzten Einheit siehst du in der Übung.',
@@ -601,6 +759,27 @@ const CHANGELOG = [
     'Neu: Nach jedem Update zeigt dieses Fenster, was sich geändert hat.'
   ] }
 ];
+// Designs. Die Wahl ist eine Einstellung des Geräts und liegt im localStorage, nicht in den Trainingsdaten.
+// Der Kopf der Seite (head.html) liest sie vor dem ersten Zeichnen, damit nichts schwarz aufblitzt.
+const THEMES = [
+  { v: 'black', name: 'Schwarz', sub: 'Wie bisher', color: '#000000' },
+  { v: 'onyx', name: 'Onyx', sub: 'Dunkles Glas', color: '#050506' },
+  { v: 'milk', name: 'Milchglas', sub: 'Helles Glas', color: '#e9e9ec' }
+];
+const themeOf = v => THEMES.find(t => t.v === v) || THEMES[0];
+const curTheme = () => themeOf(document.documentElement.getAttribute('data-theme'));
+function setTheme(v) {
+  const t = themeOf(v), r = document.documentElement;
+  if (t.v === 'black') r.removeAttribute('data-theme'); else r.setAttribute('data-theme', t.v);
+  try { localStorage.setItem('gym-theme', t.v); } catch (e) {}
+  themeMeta();
+}
+function themeMeta() {
+  const t = curTheme();
+  const set = (name, val) => { const m = document.querySelector(`meta[name="${name}"]`); if (m) m.setAttribute('content', val); };
+  set('theme-color', t.color);
+  set('color-scheme', t.v === 'milk' ? 'light' : 'dark');
+}
 const MUSCLES = ['Brust','Vordere Schulter','Seitliche Schulter','Hintere Schulter','Trizeps','Latissimus','Oberer Rücken','Trapez','Unterer Rücken','Bizeps','Unterarme','Bauch','Schräge Bauchmuskeln','Quadrizeps','Beinbeuger','Gesäß','Adduktoren','Waden'];
 const V1_MUSCLES = ['Brust','Rücken','Schultern','Bizeps','Trizeps','Unterarme','Quadrizeps','Beinbeuger','Gesäß','Waden','Bauch','Ganzkörper'];
 const AREAS = ['Alle','Brust','Schultern','Rücken','Arme','Beine','Bauch','Körpergewicht'];
@@ -1928,6 +2107,7 @@ const Views = {
         <button class="row" data-a="go" data-view="body"><div class="row-main"><div class="row-title">Körper</div><div class="row-sub">${lb ? `${fmt(lb.weight)} kg, ${rel(lb.date)}` : 'Gewicht und Maße eintragen'}</div></div>${ICON.chev}</button>
         <button class="row" data-a="go" data-view="library"><div class="row-main"><div class="row-title">Übungen</div><div class="row-sub">${n} eigene, ${LIBRARY.length} in der Bibliothek</div></div>${ICON.chev}</button>
         <button class="row" data-a="go" data-view="data"><div class="row-main"><div class="row-title">Backup und Daten</div><div class="row-sub">${backupDue() ? '<span class="warn-dot"></span>' : ''}${esc(backupHint())}</div></div>${ICON.chev}</button>
+        <button class="row" data-a="go" data-view="settings"><div class="row-main"><div class="row-title">Einstellungen</div><div class="row-sub">Design: ${curTheme().name}</div></div>${ICON.chev}</button>
       </div>`;
   },
 
@@ -2015,8 +2195,8 @@ const Views = {
     const next = nextId ? S.exercises[nextId] : null;
     const hist = exHistory(id, 12, false, day || null);
     let hero;
-    if (ex.image) hero = `<div class="hero"><img data-img="${esc(ex.image)}" data-ex="${id}" alt="" ${ex.imgRatio ? `style="aspect-ratio:${ex.imgRatio}"` : ''}></div>`;
-    else if (l && l.img) hero = `<div class="hero">${netImg(l.img + '/0.jpg', 'lib-hero', "this.closest('.hero').remove()")}</div>`;
+    if (ex.image) hero = `<div class="hero ex-hero"><img data-img="${esc(ex.image)}" data-ex="${id}" alt="" ${ex.imgRatio ? `style="aspect-ratio:${ex.imgRatio}"` : ''}></div>`;
+    else if (l && l.img) hero = `<div class="hero ex-hero">${netImg(l.img + '/0.jpg', 'lib-hero', "this.closest('.hero').remove()")}</div>`;
     else hero = `<button class="hero-empty" data-a="ex-edit" data-id="${id}">${ICON.img}Bild hinzufügen</button>`;
     const tags = ex.prim.map(m => `<span class="tag">${esc(m)}</span>`).join('') + ex.sec.map(m => `<span class="tag sec">${esc(m)}</span>`).join('') + (ex.type === 'bw' ? '<span class="tag">Körpergewicht</span>' : '');
     const maxSets = Math.max(0, ...hist.map(h => h.sets.length));
@@ -2024,8 +2204,8 @@ const Views = {
     const grid = hist.length ? `<div class="hgrid-wrap"><table class="hgrid"><thead><tr><th>Datum</th>${Array.from({ length: maxSets }, (_, i) => `<th>Satz ${i + 1}</th>`).join('')}</tr></thead><tbody>${hist.map(h => `<tr data-a="open-session" data-id="${h.id}"><td class="hdate">${esc(rel(h.date))}${multi && S.days[h.dayId] ? `<span class="hday">${esc(S.days[h.dayId].name)}</span>` : ''}${h.warm && h.warm.length ? `<span class="hwarm">AW ${esc(h.warm.map(r => setStr(r, ex.type)).join(', '))}</span>` : ''}</td>${Array.from({ length: maxSets }, (_, i) => { const r = h.sets[i]; return `<td>${r ? esc(setStr(r, ex.type)) + (r.drops || []).map(x => `<span class="dr">↘ ${esc(setStr(x, ex.type))}</span>`).join('') : ''}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>` : '';
     return `${bar({ back: d ? d.name : 'Zurück', right: `<button class="bar-btn" data-a="ex-edit" data-id="${id}">Bearbeiten</button>` })}
       ${hero}
-      <h1 class="ex-name">${esc(ex.name)}</h1>
-      <div class="tags">${tags}</div>
+      <div class="ex-head"><h1 class="ex-name">${esc(ex.name)}</h1>
+      <div class="tags">${tags}</div></div>
       ${planLine(ex, day)}
       ${strengthLine(ex, day)}
       <div id="goalbox">${goalHtml(ex, day)}</div>
@@ -2201,6 +2381,16 @@ const Views = {
       <p class="lead">${day && d ? esc(d.name) + ', ' : ''}${xs.length} ${xs.length === 1 ? 'Einheit' : 'Einheiten'}</p>
       ${groups.length ? groups.map(g => `<div class="group">${esc(g.k)}</div><div class="rows">${g.xs.map(x => unitRowHtml(x, multi)).join('')}</div>`).join('') : '<p class="muted">Noch keine abgeschlossene Einheit.</p>'}`;
   },
+  settings() {
+    const cur = curTheme().v;
+    return `${bar({ back: 'Training' })}
+      <h1 class="title">Einstellungen</h1>
+      <div class="group">Design</div>
+      <div class="themes">${THEMES.map(t => `<button class="theme-opt ${t.v === cur ? 'on' : ''}" data-a="theme" data-v="${t.v}" aria-pressed="${t.v === cur}">
+        <span class="tp tp-${t.v}" aria-hidden="true"><i></i><i></i><i></i></span><span class="theme-name">${t.name}</span><span class="theme-sub">${t.sub}</span></button>`).join('')}</div>
+      <p class="hint">Gilt sofort. Die Wahl bleibt auf diesem iPhone und steht nicht im Backup.</p>`;
+  },
+
   data() {
     const trainings = S.sessions.filter(s => Object.values(s.entries).some(x => doneSets(x).length)).length;
     return `${bar({ back: 'Training' })}
@@ -3063,6 +3253,7 @@ const A = {
   'plan-new': async () => { const n = await ask('Neuer Plan', '', 'z. B. Mein Split', 'Erstellen'); if (!n) return; const p = newPlan(n, []); save(); go('plan', { id: p.id }); },
   'open-plan': el => go('plan', { id: el.dataset.id }),
   'pr-info': el => toast(el.dataset.label),
+  'theme': el => { setTheme(el.dataset.v); rerender(); },
   'plan-current': el => { S.currentPlan = el.dataset.id; save(); ui.edit = null; rerender(); toast('Aktueller Plan festgelegt'); },
   'photo-add': el => { ui.photoFor = el.dataset.sess; document.getElementById('file-photo').click(); },
   'photo-menu': async el => {
@@ -3654,6 +3845,7 @@ document.addEventListener('touchmove', e => {
     sw.decided = true;
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     sw.sy = window.scrollY;
+    $app.style.setProperty('--sy', sw.sy + 'px');
     document.body.classList.add('swiping');
     sw.under = buildUnder(stack[stack.length - 2]);
   }
@@ -3680,6 +3872,9 @@ document.addEventListener('touchcancel', swipeEnd);
 
 /* ---------- Start ---------- */
 (async function init() {
+  themeMeta();
+  // Glas-Designs: über dem Übungsbild ist die Leiste frei, erst beim Scrollen bekommt sie ihren Verlauf.
+  window.addEventListener('scroll', () => document.documentElement.classList.toggle('scrolled', window.scrollY > 110), { passive: true });
   await Store.open();
   let raw = null;
   try { raw = await Store.get('kv', 'state'); } catch (e) {}
