@@ -522,9 +522,14 @@ window.BODY_IMG="data:image/webp;base64,UklGRgiwAABXRUJQVlA4WAoAAAAQAAAAZwEA9wMA
 /* ---------- Grundlagen ---------- */
 const $app = document.getElementById('app');
 const SCHEMA = 13;
-const APP_VERSION = '5.19';
+const APP_VERSION = '5.20';
 // Was ist neu: kurze Zeilen pro Version, neueste zuerst. Wird nach einem Update einmal angezeigt.
 const CHANGELOG = [
+  { v: '5.20', items: [
+    'Tagesansicht: Bei jeder Übung steht jetzt Sätze × Wdh-Bereich aus deinem Plan, passend zum Tag.',
+    'Die Angabe „zuletzt …“ ist dort weg. Gewicht und Wdh der letzten Einheit siehst du in der Übung.',
+    'Wo noch nichts steht, zeigt die Zeile nur den Muskel. Festlegen: in der Übung unter „So trainiere ich das“.'
+  ] },
   { v: '5.19', items: [
     'Neu: Plan exportieren. Eine Textdatei mit Plan, Verlauf Satz für Satz, Rekorden und Auswertung für eine KI. Zu finden im Plan unter „Bearbeiten“ und unter „Backup und Daten“.',
     'Neu: Plan importieren. Den Plan, den die KI im Import-Format ausgibt, fügst du ein oder wählst ihn als Datei. Nach einer Vorschau entsteht ein neuer Plan.',
@@ -1983,8 +1988,8 @@ const Views = {
           <button class="icon-btn" data-a="ex-move" data-day="${id}" data-i="${i}" data-dir="1" ${i === d.exercises.length - 1 ? 'disabled' : ''} aria-label="Nach unten">${ICON.down}</button>
           <button class="icon-btn danger" data-a="ex-remove" data-day="${id}" data-i="${i}" aria-label="Aus diesem Tag entfernen">${ICON.x}</button></div></div>`;
       const n = sess ? doneSets(sess.entries[exId]).length : 0;
-      const lp = lastPerformance(exId, id);
-      const sub = n ? `<span class="done-dot"></span>${n} ${n === 1 ? 'Satz' : 'Sätze'} erledigt` : esc(mainMuscle(ex)) + (lp ? `, zuletzt ${esc(setStr(topSet(lp.sets), ex.type))}` : '');
+      const pl = effPlan(ex, id), plTxt = pl && (pl.sets || pl.rmin) ? xPlanFrom(pl, isHold(ex)) : '';
+      const sub = n ? `<span class="done-dot"></span>${n} ${n === 1 ? 'Satz' : 'Sätze'} erledigt` : esc(mainMuscle(ex)) + (plTxt ? `, ${esc(plTxt)}` : '');
       return `<button class="row" data-a="open-ex" data-day="${id}" data-id="${exId}">${thumb(ex)}<div class="row-main"><div class="row-title">${esc(ex.name)}</div><div class="row-sub">${sub}</div></div>${ICON.chev}</button>`;
     }).join('');
     const note = edit ? '' : fold('dnote:' + id, 'Notiz zum Tag', `<textarea class="field note-field" data-field="note-day" data-id="${id}" placeholder="z. B. Schulter zwickt, heute leichter">${esc(d.note)}</textarea>`, !!(d.note || '').trim());
