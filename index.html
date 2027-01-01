@@ -675,9 +675,14 @@ window.BODY_IMG="data:image/webp;base64,UklGRgiwAABXRUJQVlA4WAoAAAAQAAAAZwEA9wMA
 /* ---------- Grundlagen ---------- */
 const $app = document.getElementById('app');
 const SCHEMA = 13;
-const APP_VERSION = '5.21';
+const APP_VERSION = '5.22';
 // Was ist neu: kurze Zeilen pro Version, neueste zuerst. Wird nach einem Update einmal angezeigt.
 const CHANGELOG = [
+  { v: '5.22', items: [
+    'Die weiteren Pläne stehen nicht mehr auf der Startseite, dafür gibt es die Zeile „Weitere Pläne“.',
+    'Ein Tipp darauf öffnet die Seite „Alle Pläne“ mit dem aktuellen und allen anderen Plänen.',
+    '„Neuer Plan“ und „Plan importieren“ findest du jetzt dort.'
+  ] },
   { v: '5.21', items: [
     'Neu: Einstellungen, auf der Startseite unter „Mehr“.',
     'Drei Designs zur Wahl: Schwarz wie bisher, Onyx (dunkles Glas) und Milchglas (helles Glas).',
@@ -2082,12 +2087,7 @@ const Views = {
           ${days ? `<div class="cur-days">${days}</div>` : '<p class="muted" style="margin:0 16px 16px">Noch keine Tage. Tipp oben auf den Plan, um Tage anzulegen.</p>'}
         </div>
         ${recentRow}
-        ${others.length ? `<div class="group">Weitere Pläne</div><div class="rows">${others.map(p => {
-          const n = p.days.length, last = lastPlanDate(p);
-          return `<button class="row" data-a="open-plan" data-id="${p.id}"><div class="row-main"><div class="row-title">${esc(p.name)}</div><div class="row-sub">${n} ${n === 1 ? 'Tag' : 'Tage'}${last ? `, zuletzt ${rel(last)}` : ''}</div></div>${ICON.chev}</button>`;
-        }).join('')}</div>` : ''}
-        <button class="btn btn-line" data-a="plan-new">${ICON.plus}Neuer Plan</button>
-        <button class="btn btn-line" data-a="imp-open">Plan importieren</button>`;
+        <div class="rows recent-wrap"><button class="row" data-a="go" data-view="plans"><div class="row-main"><div class="row-title">Weitere Pläne</div><div class="row-sub">${others.length ? `${others.length} ${others.length === 1 ? 'Plan' : 'Pläne'}` : 'Neu anlegen oder importieren'}</div></div>${ICON.chev}</button></div>`;
     }
     const wk = muscleStats('week', false).sets;
     const n = Object.keys(S.exercises).length;
@@ -2111,8 +2111,26 @@ const Views = {
       </div>`;
   },
 
-  plan({ id }) {
-    const p = findPlan(id); if (!p) return null;
+  plans() {
+    if (!S.plans.length) return null;
+    const cur = findPlan(S.currentPlan) || S.plans[0];
+    const others = S.plans.filter(p => p !== cur);
+    const row = p => {
+      const n = p.days.length, last = lastPlanDate(p);
+      return `<button class="row" data-a="open-plan" data-id="${p.id}"><div class="row-main"><div class="row-title">${esc(p.name)}</div><div class="row-sub">${n} ${n === 1 ? 'Tag' : 'Tage'}${last ? `, zuletzt ${rel(last)}` : ''}</div></div>${ICON.chev}</button>`;
+    };
+    return `${bar({ back: 'Training' })}
+      <h1 class="title">Alle Pläne</h1>
+      <div class="group">Aktueller Plan</div><div class="rows">${row(cur)}</div>
+      ${others.length ? `<div class="group">Weitere Pläne</div><div class="rows">${others.map(row).join('')}</div>` : ''}
+      <button class="btn btn-line" data-a="plan-new">${ICON.plus}Neuer Plan</button>
+      <button class="btn btn-line" data-a="imp-open">Plan importieren</button>`;
+  },
+
+  plan(params) {
+    const { id } = params, p = findPlan(id); if (!p) return null;
+    // Zurück-Knopf nennt die Seite davor, auch in der Vorschau beim Zurückwischen
+    const from = stack[stack.findIndex(x => x.params === params) - 1];
     const edit = ui.edit === 'plan:' + id;
     let body;
     if (edit) {
@@ -2145,7 +2163,7 @@ const Views = {
       }).join('')}</div><button class="btn btn-line" data-a="day-add" data-plan="${id}">${ICON.plus}Tag hinzufügen</button>
       ${p.days.some(dId => S.days[dId] && S.days[dId].exercises.length) ? `<button class="btn" style="margin-top:22px" data-a="plan-analyse" data-id="${id}">Plan analysieren</button>` : ''}`;
     }
-    return `${bar({ back: 'Training', right: `<button class="bar-btn" data-a="edit-toggle" data-key="plan:${id}">${edit ? 'Fertig' : 'Bearbeiten'}</button>` })}
+    return `${bar({ back: from && from.view === 'plans' ? 'Pläne' : 'Training', right: `<button class="bar-btn" data-a="edit-toggle" data-key="plan:${id}">${edit ? 'Fertig' : 'Bearbeiten'}</button>` })}
       <h1 class="title">${esc(p.name)}</h1>${edit ? '<p class="lead">Tage sortieren, umbenennen oder löschen. Dazu Trainingsziel, Aufwärmsätze und Benennung.</p>' : (S.currentPlan === id ? '<p class="lead"><span class="tag">Aktueller Plan</span></p>' : '')}${body}`;
   },
 
